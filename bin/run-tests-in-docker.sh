@@ -25,3 +25,13 @@ docker run \
     --workdir /opt/test-runner \
     --entrypoint /opt/test-runner/bin/run-tests.sh \
     exercism/r-test-runner
+
+# Test bin/run-program.sh in the same image
+docker run \
+    --rm \
+    --read-only \
+    --network none \
+    --mount type=tmpfs,dst=/tmp \
+    --workdir /opt/test-runner \
+    --entrypoint /opt/test-runner/bin/run-program-tests.sh \
+    exercism/r-test-runner
