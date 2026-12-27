@@ -54,7 +54,33 @@ The script runs the file with `source()` and keeps its source references, so the
 The program's output, error output and exit code are R's own.
 `bin/run-program-tests.sh` tests the script with the program in `program-tests/maze`, and `bin/run-tests-in-docker.sh` runs it after the golden tests.
 
-`bin/run-program.sh` starts by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/run-program.sh` starts by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.structured_errors`, separated by tabs.
+
+### Errors (`programs.structured_errors`)
+
+`bin/run-program.R` parses `main.R` and then sources it.
+When the program has a syntax error or stops with an error that nothing catches, it sends an `error_raised` event on the calls pipe.
+R still prints the error to the error output and stops the program with exit code 1.
+The event's fields are the kind (`syntax` or `runtime`), the line of `main.R`, the type and the message.
+The type is the condition's first class, which is `simpleError` for R's own errors and for `stop()`.
+After those come pairs of a name and a value: `file`, which is `main.R`, `start_column` for a syntax error, and `raw`, which is R's message.
+
+After a runtime error, an `error_frame_added` event follows for each place in `main.R` that was running, innermost first.
+Its fields are the line, the file and the name the function was called by, which is empty at the top level.
+If the error happens in another file, such as the program's library, the line is the place in `main.R` that led there.
+
+```
+@error_raised	syntax	4	simpleError	unexpected '{'	file	main.R	start_column	16	raw	Error: main.R:4:16: unexpected '{'\n3: move()\n...
+```
+
+```
+@error_raised	runtime	4	simpleError	no steps left when walls is 0	file	main.R	raw	Error in steps_left(0) : no steps left when walls is 0
+@error_frame_added	4	main.R	steps_left
+@error_frame_added	9	main.R	walk
+@error_frame_added	13	main.R	
+```
+
+A program that calls `quit()`, or that the library stops after a failed call, sends no error.
 
 [test-runners]: https://github.com/exercism/docs/tree/main/building/tooling/test-runners
 [golden]: https://ro-che.info/articles/2017-12-04-golden-tests
