@@ -14,13 +14,13 @@ set -uo pipefail
 
 program_dir="$(realpath program-tests/maze)"
 # bin/run-program.sh sends this line before the program starts.
-launched=$'@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n'
+launched=$'@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.stdout_per_line\tprograms.executed_lines\n'
 exit_code=0
 
 # Runs the program, answers each call with the next argument (or "ok" once
 # they run out), and compares the calls, the output and the exit code.
 # The lines and variables the program sends are left out of the calls, unless
-# trace is set. If main is set, it replaces the program's main.R.
+# trace is set. Its output arrives on the calls pipe as @stdout_written. If main is set, it replaces the program's main.R.
 function check {
   local name="${1}" expected_calls="${2}" expected_output="${3}" expected_exit_code="${4}"
   shift 4
@@ -64,11 +64,11 @@ function check {
 }
 
 check "calls carry their lines and replies reach the program" \
-  "${launched}"$'program_started\t1\nmove\t3\ncan_move\t4\nturn_left\t5\n' "finished" 3 \
+  "${launched}"$'program_started\t1\nmove\t3\ncan_move\t4\nturn_left\t5\n@stdout_written\t10\tfinished\\n\n' "" 3 \
   'ok' 'ok' 'ok\ttrue' 'ok'
 
 check "a false reply takes the other branch" \
-  "${launched}"$'program_started\t1\nmove\t3\ncan_move\t4\nturn_right\t7\n' "finished" 3 \
+  "${launched}"$'program_started\t1\nmove\t3\ncan_move\t4\nturn_right\t7\n@stdout_written\t10\tfinished\\n\n' "" 3 \
   'ok' 'ok' 'ok\tfalse' 'ok'
 
 check "an error reply stops the program with exit code 1" \
@@ -85,17 +85,33 @@ trace=1 check "each line is sent before it runs, with the variables it changed" 
 
 main=$'source("maze.R")\n\nif (can_move()) {\n  x <- "a\\tb"\n} else if (can_move()) {\n  x <- list(a = 1)\n}\nx\n' \
 trace=1 check "an else if is sent on its own line, and a value is written as R writes it" \
-  "${launched}"$'@line_started\t1\nprogram_started\t1\n@line_started\t3\ncan_move\t3\n@line_started\t5\ncan_move\t5\n@line_started\t6\n@variable_changed\t6\tx\tlist(a = 1)\n@line_started\t8\n' "\$a"$'\n[1] 1' 0 \
+  "${launched}"$'@line_started\t1\nprogram_started\t1\n@line_started\t3\ncan_move\t3\n@line_started\t5\ncan_move\t5\n@line_started\t6\n@variable_changed\t6\tx\tlist(a = 1)\n@line_started\t8\n@stdout_written\t8\t$a\\n[1] 1\\n\\n\n' "" 0 \
   'ok' 'ok\tfalse' 'ok\ttrue'
 
 main=$'source("maze.R")\n\nlook <- function(open) {\n  turn_left()\n  open\n}\n\nlook(can_move())\n' \
 check "an argument that calls the world runs when the function reads it" \
-  "${launched}"$'program_started\t1\nturn_left\t4\ncan_move\t5\n' "[1] TRUE" 0 \
+  "${launched}"$'program_started\t1\nturn_left\t4\ncan_move\t5\n@stdout_written\t8\t[1] TRUE\\n\n' "" 0 \
   'ok' 'ok' 'ok\ttrue'
 
 main=$'source("maze.R")\n\nn <- 0\nrepeat {\n  n <- n + 1\n  if (n == 6000) move()\n}\n' \
 check "the lines stop after 10,000, and the program carries on" \
   "${launched}"$'program_started\t1\n@lines_stopped\t6\nmove\t6\n' "" 0 \
   'ok' 'done'
+
+main=$'source("maze.R")\n\nshout <- function(word) {\n  cat(toupper(word), "\\n")\n  nchar(word)\n}\n\nprint(shout("hi"))\nmove()\ninvisible(sapply(1:2, function(i) cat(i, "")))\ncat("\\n")\n' \
+check "each print is sent with the line that printed it, before the next call" \
+  "${launched}"$'program_started\t1\n@stdout_written\t4\tHI \\n\n@stdout_written\t8\t[1] 2\\n\nmove\t9\n@stdout_written\t10\t1 \n@stdout_written\t10\t2 \n@stdout_written\t11\t\\n\n' "" 0
+
+main=$'source("maze.R")\n\ninvisible(c(cat("before"), move()))\n' \
+check "text printed earlier in the same statement arrives before the call" \
+  "${launched}"$'program_started\t1\n@stdout_written\t3\tbefore\nmove\t3\n' "" 0
+
+main=$'source("maze.R")\n\ncat("one\\ttwo\\n")\nstop("oops")\n' \
+check "text printed before an error is sent before R stops" \
+  "${launched}"$'program_started\t1\n@stdout_written\t3\tone\\ttwo\\n\n' $'Error in eval(ei, envir) : oops\nCalls: local ... withCallingHandlers -> source -> withVisible -> eval -> eval\nExecution halted' 1
+
+main=$'source("maze.R")\n\nsink(tempfile())\ncat("hidden\\n")\nsink()\ncat("shown\\n")\n' \
+check "the student's own sink keeps its output" \
+  "${launched}"$'program_started\t1\n@stdout_written\t6\tshown\\n\n' "" 0
 
 exit ${exit_code}

@@ -54,7 +54,7 @@ The script runs the file with `source()` and keeps its source references, so the
 The program's output, error output and exit code are R's own.
 `bin/run-program-tests.sh` tests the script with the program in `program-tests/maze`, and `bin/run-tests-in-docker.sh` runs it after the golden tests.
 
-`bin/run-program.sh` starts by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/run-program.sh` starts by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.stdout_per_line` and `programs.executed_lines`, separated by tabs.
 
 ### Lines and variables (`programs.executed_lines`)
 
@@ -85,6 +85,20 @@ A value is written as `deparse()` writes it, such as `"text"`, `c(1, 4)` or `lis
 Functions aren't sent.
 A function that calls `on.exit()` without `add = TRUE` replaces the call that sends its last line's changes, so those changes aren't sent.
 A run that sends 10,000 lines takes about 1.2 seconds more than the same run without the events.
+
+### Output per line (`programs.stdout_per_line`)
+
+R calls no function when a program writes output, so `bin/trace-lines.R` sends the program's output into a raw connection with `sink()`.
+Each call that the script adds before a statement first sends what has built up there, as `@stdout_written` with the line that printed it and the text.
+A print inside a function gets the function's line, and `print(f())` gets its own line.
+The script also sends the output before each call to the world, before R stops with an error, at the end of the run, and from a finalizer when the program stops with `quit()`.
+The world's library calls `getOption("worlds.before_call")` before each call, and the script sets that option.
+
+Output that bypasses R's connections, such as a subprocess's or C code's, still reaches stdout.
+If the student's code adds its own sink, its output goes where the student sent it.
+After `@lines_stopped`, the script still sends the output, with an empty line.
+If the rewrite fails, the output is sent with an empty line, in order with the calls.
+Messages and warnings go to the error output as before.
 
 [test-runners]: https://github.com/exercism/docs/tree/main/building/tooling/test-runners
 [golden]: https://ro-che.info/articles/2017-12-04-golden-tests

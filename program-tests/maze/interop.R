@@ -37,6 +37,8 @@ exec_interop <- local({
 
   function(name, ...) {
     fields <- c(name, caller_line(), vapply(list(...), field, ""))
+    # A runner that holds back the program's output sends it here, before the call.
+    getOption("worlds.before_call", function() NULL)()
     writeLines(paste(fields, collapse = "\t"), calls)
     flush(calls)
 
