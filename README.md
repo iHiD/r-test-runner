@@ -54,7 +54,39 @@ The script runs the file with `source()` and keeps its source references, so the
 The program's output, error output and exit code are R's own.
 `bin/run-program-tests.sh` tests the script with the program in `program-tests/maze`, and `bin/run-tests-in-docker.sh` runs it after the golden tests.
 
-`bin/run-program.sh` starts by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/run-program.sh` starts by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+
+### Lines and variables (`programs.executed_lines`)
+
+R has no hook that runs on every line, so `bin/trace-lines.R` parses `main.R` and adds a call before each statement, then runs the result with `source()`.
+Each added call carries its statement's source reference, so errors and the library's calls report the same lines as they would without it.
+If `main.R` doesn't parse, or the rewrite fails, the script runs `main.R` as written, with no line events.
+
+The script sends these events on the calls pipe:
+
+- `@line_started` before each line of `main.R` runs.
+  A line that runs again straight after itself, such as a one-line loop, is sent once.
+- `@variable_changed` for each variable a line changed, before the next `@line_started` in the same function call.
+  A function's last line sends its changes as the function returns.
+  A function's parameters are sent on its first line.
+  When a line calls a function and then sets a variable from the result, the change arrives after the called function's lines, and it names the calling line.
+- `@lines_stopped` in place of the 10,001st `@line_started`.
+  After that, the program carries on with no more line or variable events.
+
+A `for` line is sent each time the loop goes round, with the new value of its variable, and so is a `while` line.
+An `else if` is sent on its own line.
+
+R reads a function's argument the first time the function uses it.
+Reading it earlier could call the world out of order, so a parameter is sent on the function's first line only if its argument is a constant or simple arithmetic on variables that have values.
+Any other parameter is sent by the line that first reads it.
+The script uses rlang to tell a parameter that has been read from one that hasn't.
+It calls rlang's compiled routine for this without loading rlang's namespace, which would add about 0.3 seconds to each run.
+R compiles none of the program's or the tracer's functions while the program is traced, which saves about 0.2 seconds.
+
+A value is written as `deparse()` writes it, such as `"text"`, `c(1, 4)` or `list(a = 1)`, and is cut at 100 characters.
+Functions aren't sent.
+A function that calls `on.exit()` without `add = TRUE` replaces the call that sends its last line's changes, so those changes aren't sent.
+A run that sends 10,000 lines takes about 1.2 seconds more than the same run without the events.
 
 [test-runners]: https://github.com/exercism/docs/tree/main/building/tooling/test-runners
 [golden]: https://ro-che.info/articles/2017-12-04-golden-tests
