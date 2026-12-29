@@ -80,6 +80,8 @@ R reads a function's argument the first time the function uses it.
 Reading it earlier could call the world out of order, so a parameter is sent on the function's first line only if its argument is a constant or simple arithmetic on variables that have values.
 Any other parameter is sent by the line that first reads it.
 The script uses rlang to tell a parameter that has been read from one that hasn't.
+It calls rlang's compiled routine for this without loading rlang's namespace, which would add about 0.3 seconds to each run.
+R compiles none of the program's or the tracer's functions while the program is traced, which saves about 0.2 seconds.
 
 A value is written as `deparse()` writes it, such as `"text"`, `c(1, 4)` or `list(a = 1)`, and is cut at 100 characters.
 Functions aren't sent.

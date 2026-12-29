@@ -93,6 +93,10 @@ check "an argument that calls the world runs when the function reads it" \
   "${launched}"$'program_started\t1\nturn_left\t4\ncan_move\t5\n' "[1] TRUE" 0 \
   'ok' 'ok' 'ok\ttrue'
 
+main=$'source("maze.R")\n\nif (isNamespaceLoaded("rlang")) quit(status = 2)\nif (!rlang::is_string("a")) quit(status = 3)\n' \
+check "the tracer leaves rlang's namespace for the program to load" \
+  "${launched}"$'program_started\t1\n' "" 0
+
 main=$'source("maze.R")\n\nn <- 0\nrepeat {\n  n <- n + 1\n  if (n == 6000) move()\n}\n' \
 check "the lines stop after 10,000, and the program carries on" \
   "${launched}"$'program_started\t1\n@lines_stopped\t6\nmove\t6\n' "" 0 \

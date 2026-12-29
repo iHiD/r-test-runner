@@ -308,13 +308,36 @@ local({
     exprs
   }
 
-  # rlang tells a parameter that hasn't been read from one that has, without reading it.
-  traced <- if (Sys.getenv("INTEROP_CALLS") != "" && requireNamespace("rlang", quietly = TRUE)) {
-    lazy_bindings <- rlang::env_binding_are_lazy
-    # The rewrite runs once, so compiling it would only slow it down.
+  # rlang tells a parameter that hasn't been read from one that has, without
+  # reading it. Loading rlang's namespace takes about 0.3 seconds, most of it in
+  # its .onLoad, so this calls the routine behind rlang::env_binding_are_lazy()
+  # straight from rlang's library, which loads in a few milliseconds. The
+  # routine gives NULL when every binding is a plain value, and 3 for an
+  # argument that hasn't been read. If the library has no such routine, the
+  # tracer loads rlang's namespace.
+  find_lazy_bindings <- function() {
+    routine <- tryCatch(
+      getNativeSymbolInfo("ffi_env_binding_types", library.dynam("rlang", "rlang", .libPaths())),
+      error = function(error) NULL
+    )
+    if (!is.null(routine)) {
+      return(function(env, names) {
+        types <- .Call(routine, env, names)
+        if (is.null(types)) logical(length(names)) else types == 3L
+      })
+    }
+    if (requireNamespace("rlang", quietly = TRUE)) rlang::env_binding_are_lazy
+  }
+
+  if (Sys.getenv("INTEROP_CALLS") != "") lazy_bindings <- find_lazy_bindings()
+  traced <- if (!is.null(lazy_bindings)) {
+    # R compiles each function as it is first called. Compiling the tracer's
+    # own functions took about 0.2 seconds of each run, and a long traced
+    # program runs only about 4% slower uncompiled, so R compiles nothing while
+    # the program is traced.
     jit <- compiler::enableJIT(0)
     rewritten <- tryCatch(rewrite(parse(main, keep.source = TRUE)), error = function(error) NULL)
-    compiler::enableJIT(jit)
+    if (is.null(rewritten)) compiler::enableJIT(jit)
     rewritten
   }
   if (is.null(traced)) {
