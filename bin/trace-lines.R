@@ -1,5 +1,5 @@
-# Runs a student's main.R, and sends each line it runs and the variables each line
-# changes to the caller on the calls pipe in INTEROP_CALLS.
+# Runs a student's main.R, and sends each line it runs, the variables each line
+# changes and what each line prints to the caller on the calls pipe in INTEROP_CALLS.
 #
 # R has no hook that runs on every line, so this file adds a call before each
 # statement of the parsed program. Each added call carries its statement's source
@@ -41,6 +41,48 @@ local({
     writeLines(events, calls, useBytes = TRUE)
     flush(calls)
     invisible()
+  }
+
+  # R calls no function when output is written, so the program's output goes into
+  # a raw connection, and each tracer call first sends what has built up there,
+  # with the line that was running when it was printed. A print inside a
+  # function gets the function's line, and `print(f())` gets its own line,
+  # because f's frame has gone by the time the print runs.
+  output <- NULL
+  output_sink <- 0
+
+  capture_output <- function() {
+    output <<- rawConnection(raw(0), "w")
+    sink(output)
+    output_sink <<- sink.number()
+  }
+
+  output_line <- function() {
+    if (stopped || !length(frames)) return("")
+    line <- frames[[length(frames)]]$line
+    if (is.na(line)) "" else line
+  }
+
+  # If the student's code has its own sink on top of this one, its output goes
+  # where the student sent it, and this one waits until that sink is removed.
+  send_output <- function() {
+    if (is.null(output) || sink.number() != output_sink) return(invisible())
+    bytes <- rawConnectionValue(output)
+    if (!length(bytes)) return(invisible())
+    sink()
+    close(output)
+    capture_output()
+    text <- rawToChar(bytes[bytes != as.raw(0)])
+    write_events(paste0("@stdout_written\t", output_line(), "\t", escape(text)))
+  }
+
+  release_output <- function() {
+    send_output()
+    if (!is.null(output) && sink.number() == output_sink) {
+      sink()
+      close(output)
+    }
+    output <<- NULL
   }
 
   describe <- function(value) {
@@ -126,6 +168,7 @@ local({
 
   # Each added call writes its events to the pipe at once, before the line's own calls to the world.
   line_started <- function(line, env, caller, keep = NULL) {
+    send_output()
     if (stopped) return(invisible())
     index <- frame_index(env)
     entered <- index == 0
@@ -155,6 +198,7 @@ local({
 
   # The last line of a function has no line after it, so its changes are sent as the function returns.
   function_left <- function(env) {
+    send_output()
     if (stopped) return(invisible())
     index <- frame_index(env)
     if (index == 0) return(invisible())
@@ -340,10 +384,25 @@ local({
     if (is.null(rewritten)) compiler::enableJIT(jit)
     rewritten
   }
-  if (is.null(traced)) {
-    source("main.R", keep.source = TRUE, print.eval = TRUE)
-  } else {
-    source(exprs = traced, print.eval = TRUE)
-    function_left(globalenv())
+
+  if (Sys.getenv("INTEROP_CALLS") != "") {
+    capture_output()
+    # The library calls this before it sends each call to the world, so text
+    # printed earlier in the same statement arrives before the call.
+    options(worlds.before_call = send_output)
+    # The library stops the program with quit() when the world is done, and so
+    # can the student. A finalizer still runs then.
+    reg.finalizer(environment(), function(env) send_output(), onexit = TRUE)
   }
+  # The handler sends the output before any handler around this file reports the error.
+  withCallingHandlers(
+    if (is.null(traced)) {
+      source("main.R", keep.source = TRUE, print.eval = TRUE)
+    } else {
+      source(exprs = traced, print.eval = TRUE)
+      function_left(globalenv())
+    },
+    error = function(error) send_output()
+  )
+  release_output()
 })
