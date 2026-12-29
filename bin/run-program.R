@@ -81,7 +81,7 @@ local({
   }
 
   withCallingHandlers(
-    source(main, keep.source = TRUE, print.eval = TRUE),
+    source(file.path(commandArgs(trailingOnly = TRUE)[1], "trace-lines.R")),
     error = function(error) {
       if (inherits(parsed, "error")) return()
       count <- sys.nframe()

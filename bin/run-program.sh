@@ -25,9 +25,9 @@ fi
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.structured_errors\n' >&9
+    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.structured_errors\n' >&9
 fi
 
 bin_dir="$(cd "$(dirname "${0}")" && pwd)"
 cd "${1}"
-exec Rscript "${bin_dir}/run-program.R"
+exec Rscript "${bin_dir}/run-program.R" "${bin_dir}"
